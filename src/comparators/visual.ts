@@ -7,11 +7,29 @@ import { VisualResult, Viewport } from '../types/index.js';
 
 let browser: Browser | null = null;
 
+export interface VisualOptions {
+  threshold?: number;      // Pass threshold percentage (default 0.1%)
+  timeout?: number;        // Page load timeout in ms (default 60000)
+  waitAfterLoad?: number;  // Wait time after page load in ms (default 3000)
+  skipScroll?: boolean;    // Skip auto-scroll for faster comparison
+}
+
+const defaultOptions: Required<VisualOptions> = {
+  threshold: 0.1,
+  timeout: 60000,
+  waitAfterLoad: 3000,
+  skipScroll: false,
+};
+
 export async function initBrowser(): Promise<void> {
   if (!browser) {
     browser = await chromium.launch({
       headless: true,
-      args: ['--ignore-certificate-errors'],
+      args: [
+        '--ignore-certificate-errors',
+        '--disable-dev-shm-usage',
+        '--no-sandbox',
+      ],
     });
   }
 }
@@ -28,8 +46,10 @@ export async function compareVisual(
   targetUrl: string,
   viewport: Viewport,
   outputDir: string,
-  threshold: number = 0.1
+  options: VisualOptions = {}
 ): Promise<VisualResult> {
+  const opts = { ...defaultOptions, ...options };
+  
   if (!browser) {
     await initBrowser();
   }
@@ -48,22 +68,25 @@ export async function compareVisual(
   const diffScreenshotPath = path.join(screenshotDir, `diff-${viewport.name}.png`);
 
   try {
-    // Capture source screenshot
-    const sourcePage = await context.newPage();
-    await captureScreenshot(sourcePage, sourceUrl, sourceScreenshotPath);
-    await sourcePage.close();
+    // Capture both screenshots in parallel for speed
+    const [sourcePage, targetPage] = await Promise.all([
+      context.newPage(),
+      context.newPage(),
+    ]);
 
-    // Capture target screenshot
-    const targetPage = await context.newPage();
-    await captureScreenshot(targetPage, targetUrl, targetScreenshotPath);
-    await targetPage.close();
+    await Promise.all([
+      captureScreenshot(sourcePage, sourceUrl, sourceScreenshotPath, opts),
+      captureScreenshot(targetPage, targetUrl, targetScreenshotPath, opts),
+    ]);
+
+    await Promise.all([sourcePage.close(), targetPage.close()]);
 
     // Compare screenshots
     const result = await compareImages(
       sourceScreenshotPath,
       targetScreenshotPath,
       diffScreenshotPath,
-      threshold
+      opts.threshold
     );
 
     return {
@@ -80,17 +103,24 @@ export async function compareVisual(
   }
 }
 
-async function captureScreenshot(page: Page, url: string, outputPath: string): Promise<void> {
+async function captureScreenshot(
+  page: Page, 
+  url: string, 
+  outputPath: string,
+  opts: Required<VisualOptions>
+): Promise<void> {
   await page.goto(url, {
     waitUntil: 'networkidle',
-    timeout: 30000,
+    timeout: opts.timeout,
   });
 
-  // Wait for any lazy-loaded content
-  await page.waitForTimeout(1000);
+  // Wait for any lazy-loaded content and JS rendering
+  await page.waitForTimeout(opts.waitAfterLoad);
 
-  // Scroll to load lazy content
-  await autoScroll(page);
+  // Scroll to load lazy content (unless skipped for speed)
+  if (!opts.skipScroll) {
+    await autoScroll(page);
+  }
 
   // Capture full page screenshot
   await page.screenshot({

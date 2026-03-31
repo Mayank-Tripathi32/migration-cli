@@ -7,8 +7,29 @@ export async function generateHtmlReport(
   summary: ReportSummary,
   outputPath: string
 ): Promise<void> {
-  const html = buildHtmlReport(results, summary);
+  // Convert absolute paths to relative paths from the report location
+  const reportDir = path.dirname(outputPath);
+  const processedResults = results.map(r => ({
+    ...r,
+    visual: r.visual ? {
+      ...r.visual,
+      screenshots: {
+        source: makeRelativePath(r.visual.screenshots.source, reportDir),
+        target: makeRelativePath(r.visual.screenshots.target, reportDir),
+        diff: makeRelativePath(r.visual.screenshots.diff, reportDir),
+      }
+    } : null,
+  }));
+  
+  const html = buildHtmlReport(processedResults, summary);
   await fs.writeFile(outputPath, html, 'utf-8');
+}
+
+function makeRelativePath(filePath: string, fromDir: string): string {
+  // Resolve the path first (handles both relative and absolute)
+  const resolvedPath = path.resolve(filePath);
+  const resolvedFromDir = path.resolve(fromDir);
+  return path.relative(resolvedFromDir, resolvedPath);
 }
 
 function buildHtmlReport(results: ComparisonResult[], summary: ReportSummary): string {

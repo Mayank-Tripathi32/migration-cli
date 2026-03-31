@@ -115,6 +115,11 @@ export class ComparisonDB {
     return rows.map(row => this.rowToComparison(row));
   }
 
+  getComparedPaths(): Set<string> {
+    const rows = this.db.prepare("SELECT path FROM comparisons WHERE status = 'success'").all() as any[];
+    return new Set(rows.map(row => row.path));
+  }
+
   getFailedComparisons(): ComparisonResult[] {
     const rows = this.db.prepare(`
       SELECT * FROM comparisons 

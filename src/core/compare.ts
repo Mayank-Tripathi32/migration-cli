@@ -10,7 +10,7 @@ import {
   DEFAULT_VIEWPORTS,
 } from '../types/index.js';
 import { discoverUrls, crawlUrls } from '../discovery/sitemap.js';
-import { compareVisual, initBrowser, closeBrowser } from '../comparators/visual.js';
+import { compareVisual, initBrowser, closeBrowser, VisualOptions } from '../comparators/visual.js';
 import { compareContent } from '../comparators/content.js';
 import { compareSEO } from '../comparators/seo.js';
 import { comparePerformance } from '../comparators/performance.js';
@@ -27,14 +27,18 @@ export interface CompareOptions {
   viewports?: string[];
   output?: string;
   threshold?: number;
+  timeout?: number;        // Page load timeout in ms
+  waitAfterLoad?: number;  // Wait time after page load in ms
   ai?: boolean;
   aiKey?: string;
   skipVisual?: boolean;
   skipContent?: boolean;
   skipPerformance?: boolean;
   skipSeo?: boolean;
+  skipExisting?: boolean;  // Skip already compared pages
   crawl?: boolean;
   maxUrls?: number;
+  fast?: boolean;          // Fast mode - skip scroll, reduce waits
 }
 
 export async function runComparison(options: CompareOptions): Promise<void> {
@@ -73,6 +77,21 @@ export async function runComparison(options: CompareOptions): Promise<void> {
 
     spinner.succeed(`Discovered ${urls.length} URLs`);
     db.saveDiscoveredUrls(urls);
+
+    // Filter out already compared URLs if skip-existing is enabled
+    if (options.skipExisting) {
+      const existingPaths = db.getComparedPaths();
+      const originalCount = urls.length;
+      urls = urls.filter(url => !existingPaths.has(url.path));
+      if (originalCount !== urls.length) {
+        console.log(chalk.gray(`  Skipping ${originalCount - urls.length} already compared URLs`));
+      }
+      if (urls.length === 0) {
+        console.log(chalk.green('\nAll URLs already compared. Use without --skip-existing to re-compare.'));
+        db.close();
+        return;
+      }
+    }
 
     // Initialize browser for visual comparison
     if (!options.skipVisual) {
@@ -157,13 +176,20 @@ async function compareUrl(
   try {
     // Visual comparison
     if (!options.skipVisual) {
+      const visualOpts: VisualOptions = {
+        threshold: config.visualThreshold,
+        timeout: options.timeout || 60000,
+        waitAfterLoad: options.waitAfterLoad || (options.fast ? 1000 : 3000),
+        skipScroll: options.fast || false,
+      };
+      
       for (const viewport of config.viewports) {
         result.visual = await compareVisual(
           url.sourceUrl,
           url.targetUrl,
           viewport,
           config.outputDir,
-          config.visualThreshold
+          visualOpts
         );
 
         // AI analysis for failed visual tests

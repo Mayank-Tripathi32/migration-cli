@@ -16,22 +16,28 @@ program
   .description('Compare two websites')
   .requiredOption('-s, --source <url>', 'Source website URL')
   .requiredOption('-t, --target <url>', 'Target website URL')
-  .option('-c, --concurrency <number>', 'Number of concurrent comparisons', '10')
+  .option('-c, --concurrency <number>', 'Number of concurrent comparisons', '5')
   .option('-v, --viewports <viewports...>', 'Viewports to test (desktop, tablet, mobile, or WIDTHxHEIGHT)')
   .option('-o, --output <dir>', 'Output directory for reports', './reports')
-  .option('--threshold <number>', 'Visual diff threshold percentage', '0.1')
+  .option('--threshold <number>', 'Visual diff threshold percentage (default: 0.1)', '0.1')
+  .option('--timeout <number>', 'Page load timeout in ms (default: 60000)', '60000')
+  .option('--wait <number>', 'Wait time after page load in ms (default: 3000)', '3000')
   .option('--ai', 'Enable AI analysis for failed visual tests')
   .option('--ai-key <key>', 'OpenRouter API key for AI analysis')
   .option('--skip-visual', 'Skip visual comparison')
   .option('--skip-content', 'Skip content comparison')
   .option('--skip-performance', 'Skip performance comparison')
   .option('--skip-seo', 'Skip SEO comparison')
+  .option('--skip-existing', 'Skip URLs that have already been compared')
   .option('--crawl', 'Crawl website instead of using sitemap')
   .option('--max-urls <number>', 'Maximum URLs to compare', '1000')
+  .option('--fast', 'Fast mode - reduce waits and skip scrolling')
   .action(async (options) => {
     console.log(chalk.bold.blue('\n🔍 Migration Check\n'));
     console.log(`Source: ${chalk.cyan(options.source)}`);
     console.log(`Target: ${chalk.cyan(options.target)}`);
+    if (options.skipExisting) console.log(chalk.gray('Mode: Skip existing comparisons'));
+    if (options.fast) console.log(chalk.gray('Mode: Fast (reduced waits)'));
     console.log('');
 
     try {
@@ -42,14 +48,18 @@ program
         viewports: options.viewports,
         output: options.output,
         threshold: parseFloat(options.threshold),
+        timeout: parseInt(options.timeout),
+        waitAfterLoad: parseInt(options.wait),
         ai: options.ai,
         aiKey: options.aiKey || process.env.OPENROUTER_API_KEY,
         skipVisual: options.skipVisual,
         skipContent: options.skipContent,
         skipPerformance: options.skipPerformance,
         skipSeo: options.skipSeo,
+        skipExisting: options.skipExisting,
         crawl: options.crawl,
         maxUrls: parseInt(options.maxUrls),
+        fast: options.fast,
       });
     } catch (error) {
       console.error(chalk.red('\nError:'), error instanceof Error ? error.message : error);

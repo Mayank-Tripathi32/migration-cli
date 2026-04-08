@@ -17,20 +17,24 @@ interface SitemapEntry {
 
 export async function discoverUrls(
   sourceBaseUrl: string,
-  targetBaseUrl: string
+  targetBaseUrl: string,
+  useTargetSitemap: boolean = false
 ): Promise<DiscoveredUrl[]> {
   const sourceBase = normalizeUrl(sourceBaseUrl);
   const targetBase = normalizeUrl(targetBaseUrl);
 
+  // Determine which base to use for sitemap discovery
+  const sitemapBase = useTargetSitemap ? targetBase : sourceBase;
+
   // Try to find sitemap from robots.txt first
-  let sitemapUrls = await getSitemapUrlsFromRobots(sourceBase);
+  let sitemapUrls = await getSitemapUrlsFromRobots(sitemapBase);
   
   // Fallback to common sitemap locations
   if (sitemapUrls.length === 0) {
     sitemapUrls = [
-      `${sourceBase}/sitemap.xml`,
-      `${sourceBase}/sitemap_index.xml`,
-      `${sourceBase}/sitemap/sitemap.xml`,
+      `${sitemapBase}/sitemap.xml`,
+      `${sitemapBase}/sitemap_index.xml`,
+      `${sitemapBase}/sitemap/sitemap.xml`,
     ];
   }
 
@@ -41,12 +45,19 @@ export async function discoverUrls(
     await processSitemap(sitemapUrl, allEntries, processedSitemaps);
   }
 
+  // If no URLs found from source, automatically try target sitemap
+  if (allEntries.length === 0 && !useTargetSitemap) {
+    console.log('  No sitemap found on source, trying target sitemap...');
+    return discoverUrls(sourceBaseUrl, targetBaseUrl, true);
+  }
+
   // Convert to DiscoveredUrl format
+  // If using target sitemap, we need to map URLs back to source
   return allEntries.map(entry => {
-    const path = extractPath(entry.loc, sourceBase);
+    const path = extractPath(entry.loc, sitemapBase);
     return {
       path,
-      sourceUrl: entry.loc,
+      sourceUrl: `${sourceBase}${path}`,
       targetUrl: `${targetBase}${path}`,
       lastModified: entry.lastmod,
       priority: entry.priority,
